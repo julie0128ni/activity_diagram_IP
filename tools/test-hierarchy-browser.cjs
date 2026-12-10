@@ -32,6 +32,10 @@ async function until(fn){for(let i=0;i<100;i++){const value=await fn();if(value)
   const run=async expression=>{const r=await send('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true});if(r.exceptionDetails)throw Error(r.exceptionDetails.exception?.description||r.exceptionDetails.text);return r.result.value;};
   const rect=selector=>run('(()=>{const el=document.querySelector('+JSON.stringify(selector)+');if(!el)return null; const r=el.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};})()');
   async function click({x,y},button='left'){await send('Input.dispatchMouseEvent',{type:'mousePressed',x,y,button,clickCount:1});await send('Input.dispatchMouseEvent',{type:'mouseReleased',x,y,button,clickCount:1});}
+  async function pressKey(key, windowsVirtualKeyCode) {
+   await send('Input.dispatchKeyEvent', {type:'keyDown', key, code:key, windowsVirtualKeyCode});
+   await send('Input.dispatchKeyEvent', {type:'keyUp', key, code:key, windowsVirtualKeyCode});
+  }
   await send('Page.enable'); ws.addEventListener('message', e=>{if(JSON.parse(e.data).method==='Page.javascriptDialogOpening')void send('Page.handleJavaScriptDialog',{accept:true});}); await send('Page.setDownloadBehavior',{behavior:'deny'}); await send('Page.navigate',{url:'http://127.0.0.1:'+server.address().port+'/'});
   await until(()=>run('document.readyState==="complete"&&!!window.HierarchyUI'));
 
@@ -55,11 +59,19 @@ async function until(fn){for(let i=0;i<100;i++){const value=await fn();if(value)
    await until(async()=> (await state()).length===count);
    return (await state()).at(-1);
   }
-  async function load(name,change){
-   const data=JSON.parse(await fs.readFile(path.resolve(__dirname,'../samples/hierarchy',name+'.json'),'utf8'));
-   if(change)change(data);
-   await run(`(()=>{const input=document.querySelector('#file-input'),transfer=new DataTransfer();transfer.items.add(new File([${JSON.stringify(JSON.stringify(data))}],${JSON.stringify(data.name+'.json')},{type:'application/json'}));input.files=transfer.files;input.dispatchEvent(new Event('change',{bubbles:true}));})()`);
-   await until(()=>run('document.querySelector("#doc-name").value==='+JSON.stringify(data.name)));
+  async function load(name, change) {
+   let file = path.resolve(__dirname, '../samples/hierarchy', name + '.json');
+   const data = JSON.parse(await fs.readFile(file, 'utf8'));
+   if (change) {
+    change(data);
+    file = path.join(tmp, data.name + '.json');
+    await fs.writeFile(file, JSON.stringify(data));
+   }
+   const { root } = await send('DOM.getDocument');
+   const { nodeId } = await send('DOM.querySelector', {nodeId:root.nodeId, selector:'#file-input'});
+   await send('DOM.setFileInputFiles', {nodeId, files:[file]});
+   const importedName = path.basename(file, '.json');
+   await until(()=>run('document.querySelector("#doc-name").value==='+JSON.stringify(importedName)));
    await until(()=>rect(node(data.nodes[0].id)));
   }
   async function toggle(id,before,after){
@@ -173,6 +185,29 @@ async function until(fn){for(let i=0;i<100;i++){const value=await fn();if(value)
   await blocked('C',/entry branches|external control/i);
   await region(r.id,'Reject Update');
   note('14','Invalid side entry blocked');
+
+  await click(await rect(node('X')));
+  await until(()=>run('document.querySelector(".node.selected")?.dataset.id === "X"'));
+  const sideEntrySnapshot = await run('JSON.stringify(__editor.state.doc)');
+  await click(await boundary(r.id));
+  assert.equal(await stroke(r.id), '#2563eb');
+  await pressKey('Delete', 46);
+  await pressKey('Backspace', 8);
+  assert.equal(await run('JSON.stringify(__editor.state.doc)'), sideEntrySnapshot,
+   'Delete and Backspace on the selected boundary must preserve X, e3, and the hierarchy');
+  assert.deepEqual(await run('__editor.state.sel'), {kind:'hierarchy', id:r.id});
+  assert.equal(await run('document.querySelector(".node.selected")'), null);
+  assert.ok(await run(`document.querySelector('#props').textContent.includes(${JSON.stringify(r.id)})`));
+  await click(await rect(node('X')));
+  await until(()=>run('document.querySelector(".node.selected")?.dataset.id === "X"'));
+  assert.equal(await stroke(r.id), '#475569');
+  assert.equal(await run('document.querySelector("#props h2").textContent'), '節點 · X');
+  await pressKey('Delete', 46);
+  await until(async()=> !(await rect(node('X'))));
+  assert.equal(await run('__editor.state.doc.edges.some(e=>e.id==="e3")'), false);
+  assert.deepEqual(await current(r.id), r);
+  note('P1','Delete and Backspace preserve X, e3 and the selected hierarchy; reselecting X restores node deletion');
+
   await load('alternative');
   r=await create('A');
   assert.deepEqual([...r.memberNodes].sort(),['A','B','C','D','M','Q']);
@@ -199,6 +234,37 @@ async function until(fn){for(let i=0;i<100;i++){const value=await fn();if(value)
   await blocked('J',/entry branches|external control/i);
   await region(r.id,'Reject Update');
   note('16–17, 21','Full Fork/Join, external Join, partial synchronized branch and invalid Fork removal');
+
+  await load('parallel', data => {
+   data.name = 'parallel-uml-aliases';
+   data.nodes.find(n => n.id === 'F').type = 'ForkNode';
+   data.nodes.find(n => n.id === 'J').type = 'JoinNode';
+  });
+  assert.deepEqual(await run('__editor.state.doc.nodes.filter(n=>n.id==="F"||n.id==="J").map(n=>n.type)'), ['fork','join']);
+  r = await create('F');
+  assert.deepEqual([...r.memberNodes].sort(), ['B','C','D','F','J']);
+  await region(r.id, 'Modify Subactivity');
+  await toggle('D', 'removable', 'addable');
+  await toggle('J', 'removable', 'addable');
+  assert.equal(await colors('C', 'fixed'), true);
+  await blocked('C', /Fork F.*join J/);
+  assert.deepEqual(await current(r.id), r);
+  await region(r.id, 'Accept Update');
+  const legalMembers = ['B','C','F'];
+  assert.deepEqual([...(await current(r.id)).memberNodes].sort(), legalMembers);
+  await until(async () => {
+   const saved = path.join(process.env.DATA_DIR, 'parallel-uml-aliases.json');
+   try {
+    const stored = JSON.parse(await fs.readFile(saved, 'utf8'));
+    assert.deepEqual([...stored.hierarchies[0].memberNodes].sort(), legalMembers);
+    return true;
+   } catch (error) {
+    if (error.code === 'ENOENT') return false;
+    throw error;
+   }
+  });
+  note('P2','File import maps ForkNode/JoinNode; C stays fixed and Accept saves only B,C,F');
+
   await load('parallel',g=>{
    g.nodes.push({...g.nodes[1],id:'X',label:'X',x:565,y:140});
    g.edges.push({id:'outside',from:'X',to:'C',type:'controlFlow'});
@@ -251,9 +317,10 @@ async function until(fn){for(let i=0;i<100;i++){const value=await fn();if(value)
   const originalBounds=await box('isolation');
   await region('isolation','Modify Subactivity');
   await toggle('A5','removable','addable');
-  await run(`(()=>{const field=document.querySelector('#props textarea[data-field="label"]');field.focus();field.value='draft leak';field.dispatchEvent(new Event('input',{bubbles:true}));})()`);
-  assert.equal(await committed(),original,'property input must not write through the draft');
-  await run(`(()=>{const field=document.querySelector('#props input[data-field="x"]');field.value=999;field.dispatchEvent(new Event('change',{bubbles:true}));const shape=document.querySelector('#opt-uml');shape.checked=!shape.checked;shape.dispatchEvent(new Event('change',{bubbles:true}));const name=document.querySelector('#doc-name');name.value='draft-leak';name.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+  assert.equal(await run('!!document.querySelector("#props [data-field]")'),false,
+   'selecting the hierarchy replaces the editable node properties');
+  await run(`(()=>{const shape=document.querySelector('#opt-uml');shape.checked=!shape.checked;shape.dispatchEvent(new Event('change',{bubbles:true}));const name=document.querySelector('#doc-name');name.value='draft-leak';name.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+  assert.equal(await committed(),original,'form changes must not write through the draft');
   assert.equal(await run('__editor.state.name'),'isolation');
   assert.equal(await run(`__editor.loadInput(${JSON.stringify(draftData)},'replacement',true)`),false);
   await run('__editor.save()');
@@ -279,9 +346,10 @@ async function until(fn){for(let i=0;i<100;i++){const value=await fn();if(value)
   await menuKey('Enter',13);
   await until(()=>run('!HierarchyUI.active()'));
   assert.equal(await run('document.querySelector("#doc-name").value'),'isolation');
-  assert.equal(await run('document.querySelector("#props input[data-field=x]").value'),'270');
   assert.equal(await committed(),original);
   assert.equal(await run('document.querySelector(".toolbar").inert'),false);
+  await click(await rect(node('A3')));
+  assert.equal(await run('document.querySelector("#props input[data-field=x]").value'),'270');
   await run(`(()=>{const field=document.querySelector('#props input[data-field="x"]');field.focus();field.value=300;field.dispatchEvent(new Event('change',{bubbles:true}));field.blur();})()`);
   assert.equal(await run('__editor.state.doc.nodes.find(n=>n.id==="A3").x'),300);
   assert.equal(await run('__editor.state.doc.meta.processAlgebraSynchronized'),true);

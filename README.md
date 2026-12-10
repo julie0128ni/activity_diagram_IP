@@ -1,6 +1,6 @@
 # Activity Diagram Studio v3（A＋B＋C 整合版）
 
-UML Activity Diagram（含 Swimlanes）的 **Smart Initial Placement**、互動式編輯器與無損排版儲存。
+UML Activity Diagram（含 Swimlanes）的 **Smart Initial Placement**、互動式編輯器、階層子活動與無損排版儲存。
 
 本版本整合了三份專案的優點：以 **A**（Activity Diagram Studio v2）的泳道感知 Sugiyama 引擎與編輯器為基礎，加入 **B**（Activity Studio）「以路由後實際幾何消除交叉」的想法與 Naive vs Smart 對照，以及 **C**（Q 組）的排版模式、`layoutStatus` 與存檔驗證，並修正整合過程中發現的缺陷。
 
@@ -71,13 +71,34 @@ powershell -ExecutionPolicy Bypass -File .\start-server.ps1 -Port 8080
 
 | 指令 | 用途 |
 | --- | --- |
-| `npm test` | 93 項 Node 自動測試（排版不變量、儲存／還原、編輯操作、跨格式相容、伺服器驗證） |
-| `public/test-runner.html` | 26 項瀏覽器內測試 |
+| `npm test` | 最新結果 **122/122 通過**，含 29 項階層與儲存測試 |
+| `node tools/test-hierarchy-browser.cjs` | 最新結果 **24/24 階層瀏覽器驗收通過**，另通過 Delete／Backspace 誤刪與 ForkNode／JoinNode 匯入兩項回歸 |
+| `public/test-runner.html` | 26 項排版與模型的瀏覽器內測試 |
 | `npm run bench` | 比較四種排版變體，結果寫入 `docs/benchmark.md` |
 | `npm run samples` | 把內建範例匯出到 `samples/`（已存在的檔案不覆寫，加 `--force` 才覆寫） |
 | `npm run images` | 重新產生 `docs/images/` 的 naive／smart SVG |
 | `node tools/layout-cli.js in.json -o out.json --svg out.svg` | 命令列排版：把沒有座標的邏輯資料轉成已排版的文件 |
 | `tools/compare-candidates/` | 三份專案的跨引擎比較腳本（見該資料夾的 README） |
+
+階層瀏覽器驗收需要 Node.js 22 以上與 Chrome 或 Chromium。腳本會啟動暫時的本機伺服器與無頭瀏覽器。可用 `CHROME_PATH` 指定瀏覽器執行檔。 [重跑方式](README_HIERARCHY_V1.md#測試) · [驗收報告](HIERARCHY_ACCEPTANCE_REPORT.md)
+
+## 階層子活動操作
+
+1. 執行 `npm start` 後開啟 <http://127.0.0.1:8080/>，用「匯入檔」載入下方任一 JSON 範例。
+2. 右鍵點擊入口節點，選 **Create Subactivity Rooted Here** 建立子活動。右鍵點擊虛線框可用 **Create Enclosing Subactivity** 或 **Create Nested Subactivity** 建立外層或內層。
+3. 右鍵點擊虛線框，選 **Modify Subactivity**，再點擊橘色節點移除成員或綠色節點加入成員。藍色節點須保留。右鍵點擊紫色外框，選 **Accept Update** 驗證並儲存，或選 **Reject Update**／按 Esc 捨棄草稿。
+4. 左鍵點擊虛線框可在側欄查看入口、成員數與 ID。用右鍵選單的 **Remove Subactivity** 解除該層，圖上的節點和連線會保留。建立或解除階層後，用「儲存」保留變更。
+
+| 範例 | 可試的操作 |
+| --- | --- |
+| [sequence.json](samples/hierarchy/sequence.json) | 從 A2 建立子活動，再增減首尾成員 |
+| [alternative.json](samples/hierarchy/alternative.json) | 建立含 Decision／Merge 的替代分支區域 |
+| [parallel.json](samples/hierarchy/parallel.json) | 檢查 Fork／Join 的平行分支同步限制 |
+| [nested.json](samples/hierarchy/nested.json) | 匯入既有三層階層並選取各層外框 |
+| [object-flow.json](samples/hierarchy/object-flow.json) | 編輯同時含控制流與物件流的子活動 |
+| [side-entry.json](samples/hierarchy/side-entry.json) | 從 B 建立子活動，檢查外部入口限制 |
+
+成員編輯、資料格式與支援範圍詳見 [階層活動圖操作指南](README_HIERARCHY_V1.md)。
 
 ## 編輯器操作
 

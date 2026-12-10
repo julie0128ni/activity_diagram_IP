@@ -1,5 +1,5 @@
 /* SVG and context menus for the hierarchy module. */
-(function(root){'use strict';const H=root.ActivityHierarchy;let draft=null, selected=null, menu=null, api=null, lockedControls=[];
+(function(root){'use strict';const H=root.ActivityHierarchy;let draft=null, menu=null, api=null, lockedControls=[];
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function close(){if(menu)menu.remove();menu=null;}
 function setDraft(value){
@@ -13,8 +13,21 @@ function setDraft(value){
   lockedControls=[];
  }
 }
-function reset(){setDraft(null);selected=null;close();}
-function markup(d,clean=false){if(!d.hierarchies?.length)return '';if(!draft)H.refresh(d);return d.hierarchies.filter(h=>h.geometry).sort((a,b)=>b.geometry.width*b.geometry.height-a.geometry.width*a.geometry.height).map(h=>{const g=h.geometry;const r=`x="${g.x}" y="${g.y}" width="${g.width}" height="${g.height}" rx="8"`;const active=!clean&&draft?.id===h.id;return `<g data-hierarchy="${esc(h.id)}"><rect ${r} fill="none" stroke="${active?'#8b5cf6':!clean&&selected===h.id?'#2563eb':'#475569'}" stroke-width="2" stroke-dasharray="3 5" pointer-events="none"/>${clean?'':`<rect ${r} fill="none" stroke="transparent" stroke-width="12" vector-effect="non-scaling-stroke" pointer-events="stroke" style="cursor:pointer"/>`}</g>`;}).join('');}
+function reset(){setDraft(null);close();}
+function markup(d,{selectedId,clean=false}={}){
+ if(!d.hierarchies?.length)return '';
+ if(!draft)H.refresh(d);
+ return d.hierarchies.filter(h=>h.geometry).sort((a,b)=>b.geometry.width*b.geometry.height-a.geometry.width*a.geometry.height).map(h=>{
+  const {x,y,width,height}=h.geometry;
+  const r=`x="${x}" y="${y}" width="${width}" height="${height}" rx="8"`;
+  let stroke='#475569';
+  if(!clean){
+   if(draft?.id===h.id)stroke='#8b5cf6';
+   else if(selectedId===h.id)stroke='#2563eb';
+  }
+  return `<g data-hierarchy="${esc(h.id)}"><rect ${r} fill="none" stroke="${stroke}" stroke-width="2" stroke-dasharray="3 5" pointer-events="none"/>${clean?'':`<rect ${r} fill="none" stroke="transparent" stroke-width="12" vector-effect="non-scaling-stroke" pointer-events="stroke" style="cursor:pointer"/>`}</g>`;
+ }).join('');
+}
 function boundaryAt(e,svg){
  const hit=e.target.closest('[data-hierarchy]');
  if(!hit)return null;
@@ -36,13 +49,74 @@ function boundaryAt(e,svg){
 function colors(d){if(!draft)return {};const h=H.get(d,draft.id);return h?H.candidates(d,h,draft.ids):{};}
 function popup(e,items){close();menu=document.createElement('div');menu.className='hierarchy-menu';for(const [label,fn] of items){const b=document.createElement('button');b.textContent=label;b.disabled=!fn;b.addEventListener('click',()=>{close();try{fn();}catch(err){api.toast(err.message,5000);}});menu.append(b);}document.body.append(menu);menu.style.left=Math.max(0,Math.min(e.clientX,innerWidth-menu.offsetWidth-6))+'px';menu.style.top=Math.max(0,Math.min(e.clientY,innerHeight-menu.offsetHeight-6))+'px';if(draft)menu.querySelector('button:not(:disabled)')?.focus({preventScroll:true});}
 function create(root,mode,id){api.mutate(()=>H.create(api.state.doc,root,mode,id),{hierarchyEdit:true});api.toast('Subactivity created. Save to persist.');}
-function remove(id){api.mutate(()=>H.remove(api.state.doc,id),{hierarchyEdit:true});selected=null;api.toast('Subactivity removed. Save to persist.');}
+function remove(id){api.mutate(()=>H.remove(api.state.doc,id),{hierarchyEdit:true});api.toast('Subactivity removed. Save to persist.');}
 function reject(){close();setDraft(null);api.restoreHierarchyControls();api.svg.focus({preventScroll:true});api.render();api.toast('Update rejected.');}
 function accept(){const d=api.state.doc,h=H.get(d,draft.id);const ids=draft.ids;const v=H.proposal(d,h,ids);if(!v.ok)throw Error(v.message);api.mutate(()=>H.accept(d,h,ids),{hierarchyEdit:true,acceptHierarchyDraft:true});setDraft(null);api.restoreHierarchyControls();api.svg.focus({preventScroll:true});api.render();api.save();}
+function selectBoundary(id){
+ // The boundary handles pointerdown before the editor's double-click tracking.
+ api.state.lastDown=null;
+ api.svg.focus({preventScroll:true});
+ api.select('hierarchy',id);
+ api.render();
+}
 function attach(a){api=a;const svg=a.svg;
- svg.addEventListener('contextmenu',e=>{const d=a.state.doc;if(!d||e.defaultPrevented)return;const node=e.target.closest('[data-kind="node"]'), boundary=node?null:boundaryAt(e,svg);if(!node&&!boundary)return;e.preventDefault();if(draft){if(boundary?.dataset.hierarchy===draft.id)popup(e,[['Modify Subactivity',null],['Accept Update',accept],['Reject Update',reject]]);else a.toast('Accept or reject the current update first.');return;}
- if(node){const id=node.dataset.id;popup(e,[['Create Subactivity Rooted Here',()=>create(id,'root')]]);}else{const id=boundary.dataset.hierarchy;selected=id;a.render();popup(e,[['Create Enclosing Subactivity',()=>create(null,'enclosing',id)],['Create Nested Subactivity',()=>create(null,'nested',id)],['Remove Subactivity',()=>remove(id)],['Modify Subactivity',()=>{if(a.state.drag)return;const h=H.get(d,id);setDraft({id,ids:[...h.memberNodes],entryNode:h.entryNode});a.render();a.toast('Orange: removable; green: addable; blue: fixed. Right-click boundary to accept or reject.');}]]);}});
- svg.addEventListener('pointerdown',e=>{if(e.button!==0)return;close();const node=e.target.closest('[data-kind="node"]'),boundary=node?null:boundaryAt(e,svg);if(draft){e.stopImmediatePropagation();e.preventDefault();if(node){const id=node.dataset.id,h=H.get(a.state.doc,draft.id);const next=draft.ids.includes(id)?draft.ids.filter(x=>x!==id):[...draft.ids,id];const v=H.proposal(a.state.doc,h,next);if(v.ok){draft.ids=next;draft.entryNode=v.root;}else a.toast(v.message,5000);a.render();}return;}if(boundary){e.stopImmediatePropagation();selected=boundary.dataset.hierarchy;a.render();}},true);
+ svg.addEventListener('contextmenu',e=>{
+  const d=a.state.doc;
+  if(!d||e.defaultPrevented)return;
+  const node=e.target.closest('[data-kind="node"]');
+  const boundary=node?null:boundaryAt(e,svg);
+  if(!node&&!boundary)return;
+  e.preventDefault();
+  if(draft){
+   if(boundary?.dataset.hierarchy===draft.id){
+    popup(e,[['Modify Subactivity',null],['Accept Update',accept],['Reject Update',reject]]);
+   }else a.toast('Accept or reject the current update first.');
+   return;
+  }
+  if(node){
+   const id=node.dataset.id;
+   popup(e,[['Create Subactivity Rooted Here',()=>create(id,'root')]]);
+   return;
+  }
+  const id=boundary.dataset.hierarchy;
+  selectBoundary(id);
+  popup(e,[
+   ['Create Enclosing Subactivity',()=>create(null,'enclosing',id)],
+   ['Create Nested Subactivity',()=>create(null,'nested',id)],
+   ['Remove Subactivity',()=>remove(id)],
+   ['Modify Subactivity',()=>{
+    if(a.state.drag)return;
+    const h=H.get(d,id);
+    setDraft({id,ids:[...h.memberNodes],entryNode:h.entryNode});
+    a.render();
+    a.toast('Orange: removable; green: addable; blue: fixed. Right-click boundary to accept or reject.');
+   }]
+  ]);
+ });
+ svg.addEventListener('pointerdown',e=>{
+  if(e.button!==0)return;
+  close();
+  const node=e.target.closest('[data-kind="node"]');
+  if(draft){
+   e.stopImmediatePropagation();
+   e.preventDefault();
+   if(!node)return;
+   const id=node.dataset.id;
+   const h=H.get(a.state.doc,draft.id);
+   const next=draft.ids.includes(id)?draft.ids.filter(x=>x!==id):[...draft.ids,id];
+   const v=H.proposal(a.state.doc,h,next);
+   if(v.ok){
+    draft.ids=next;
+    draft.entryNode=v.root;
+   }else a.toast(v.message,5000);
+   a.render();
+   return;
+  }
+  const boundary=node?null:boundaryAt(e,svg);
+  if(!boundary)return;
+  e.stopImmediatePropagation();
+  selectBoundary(boundary.dataset.hierarchy);
+ },true);
  document.addEventListener('pointerdown',e=>{if(menu&&!menu.contains(e.target))close();},true);
  window.addEventListener('keydown',e=>{if(!draft)return;if(e.key==='Escape'){e.stopImmediatePropagation();reject();}else if(e.key!=='Tab'&&!(menu?.contains(e.target)&&(e.key==='Enter'||e.key===' '))){e.stopImmediatePropagation();e.preventDefault();}},true);
  // Native inert blocks focus and interaction; capture also stops dispatched form events.

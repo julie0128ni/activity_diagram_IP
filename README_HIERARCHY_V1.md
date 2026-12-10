@@ -15,6 +15,7 @@ npm start
 1. 用「匯入檔」載入 `samples/hierarchy/` 內的範例。
 2. 右鍵點擊節點，選 **Create Subactivity Rooted Here**。系統以該節點為入口，沿圖上的連線計算合法區域。
 3. 右鍵點擊虛線框。**Create Enclosing Subactivity** 在其外建立一層，並在父階層允許時擴張。**Create Nested Subactivity** 在其內建立一層，初始成員與入口相同。相同成員可以出現在不同層。
+   左鍵選取虛線框時，側欄顯示入口、成員數與 ID。此時按 Delete 或 Backspace 會保留圖上的節點與連線。
 4. 選 **Modify Subactivity** 進入成員編輯模式。外框呈紫色，節點狀態如下。
 
 | 顏色 | 意義 |
@@ -49,7 +50,7 @@ npm start
 
 - 不具明確 Fork 的 Action 回饋（例如 `X → A → B → A`）會保留原有循環與連線，並依結構上的單入口規則驗證。這種圖型無法單靠輸入數量區分一般回饋與隱含 token 同步。若需要明確表示同步或替代路徑，請在圖中使用 Join 或 Merge。
 
-- 支援單一入口、合法的多出口、Decision/Merge、完整 Fork/Join、物件流邊界與多層巢狀。
+- 支援單一入口、合法的多出口、Decision/Merge、完整 Fork/Join、物件流邊界與多層巢狀。匯入時會將 `ForkNode`／`JoinNode` 正規化為 `fork`／`join`。
 - 包住 Fork 時，若通往共同 Join 的分支起點分落框內外，編輯器會阻止修改並指出 Fork 與 Join。若 Join 本身混用框內與框外控制輸入，也會拒絕。當 Join 在框外、兩條分支的跨界連線都保留時，兩條分支可以在不同位置出框。這是保守的結構分析，複雜迴圈或繞行路徑可能需要較小的區域。完整 token 語意、通用 Join 條件、取消和例外語意超出本次範圍。
 - 外框使用現有座標的圓角矩形。圖形密集時，節點仍可優先選取；框線重疊時選取距游標最近的框，透明點擊寬度固定為 12 個畫面像素。版面和節點位置由原編輯器管理。
 - 本模組提供後續轉換所需資料。Process Algebra 轉換、CallBehaviorAction、完整 pin 合成和自動拆分屬於後續工作。
@@ -63,7 +64,11 @@ node tools/test-hierarchy-browser.cjs
 
 瀏覽器腳本需要 Node.js 22 以上、已啟用的全域 WebSocket，以及支援無頭模式與 Chrome DevTools Protocol 的 Chrome 或 Chromium，會啟動無頭瀏覽器和本機伺服器，使用獨立的瀏覽器設定及暫存儲存目錄。Windows 預設尋找標準安裝路徑的 Chrome，其他平台預設執行 `chromium`。可用 `CHROME_PATH` 指定瀏覽器執行檔，例如在 PowerShell 設定 `$env:CHROME_PATH = 'C:\path\to\chrome.exe'`。
 
-驗收環境為 Node.js v24.19.0、Chrome 158.0.8127.108。腳本會顯示實際版本，並在 WebSocket 停用或 Chrome 無法啟動時顯示診斷。
+macOS 使用 Google Chrome 時，可在專案根目錄執行以下指令。
 
-本次結果為 **120/120 自動測試通過（27 項階層與儲存測試）**、**24/24 Chrome 驗收通過**，另已驗證三層範例匯入、拒絕無效階層、低縮放時的點選、草稿交易隔離和同步旗標。逐項證據見 [HIERARCHY_ACCEPTANCE_REPORT.md](HIERARCHY_ACCEPTANCE_REPORT.md)。
+```bash
+CHROME_PATH='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' node tools/test-hierarchy-browser.cjs
+```
+
+最新結果為 **122/122 Node 自動測試通過**（含 29 項階層與儲存測試），**24/24 Chrome 階層驗收通過**，兩項 bug 回歸也通過。執行版本與逐項結果見 [驗收報告](HIERARCHY_ACCEPTANCE_REPORT.md)。
 
