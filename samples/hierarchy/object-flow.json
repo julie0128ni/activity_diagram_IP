@@ -1,0 +1,73 @@
+{
+  "name": "object-flow",
+  "lanes": [
+    {
+      "id": "L",
+      "name": "Hierarchy demo",
+      "width": 700,
+      "order": 0
+    }
+  ],
+  "nodes": [
+    {
+      "id": "A",
+      "label": "A",
+      "type": "action",
+      "lane": "L",
+      "x": 270,
+      "y": 100,
+      "width": 100,
+      "height": 40
+    },
+    {
+      "id": "B",
+      "label": "B",
+      "type": "action",
+      "lane": "L",
+      "x": 270,
+      "y": 250,
+      "width": 100,
+      "height": 40
+    },
+    {
+      "id": "X",
+      "label": "X",
+      "type": "object",
+      "lane": "L",
+      "x": 70,
+      "y": 250,
+      "width": 100,
+      "height": 40
+    },
+    {
+      "id": "Y",
+      "label": "Y",
+      "type": "object",
+      "lane": "L",
+      "x": 490,
+      "y": 250,
+      "width": 100,
+      "height": 40
+    }
+  ],
+  "edges": [
+    {
+      "id": "e0",
+      "from": "A",
+      "to": "B",
+      "type": "controlFlow"
+    },
+    {
+      "id": "e1",
+      "from": "X",
+      "to": "B",
+      "type": "objectFlow"
+    },
+    {
+      "id": "e2",
+      "from": "B",
+      "to": "Y",
+      "type": "objectFlow"
+    }
+  ]
+}

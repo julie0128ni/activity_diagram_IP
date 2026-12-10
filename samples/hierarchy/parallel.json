@@ -1,0 +1,95 @@
+{
+  "name": "parallel",
+  "lanes": [
+    {
+      "id": "L",
+      "name": "Hierarchy demo",
+      "width": 700,
+      "order": 0
+    }
+  ],
+  "nodes": [
+    {
+      "id": "F",
+      "label": "F",
+      "type": "fork",
+      "lane": "L",
+      "x": 170,
+      "y": 100,
+      "width": 300,
+      "height": 10
+    },
+    {
+      "id": "B",
+      "label": "B",
+      "type": "action",
+      "lane": "L",
+      "x": 100,
+      "y": 230,
+      "width": 100,
+      "height": 40
+    },
+    {
+      "id": "C",
+      "label": "C",
+      "type": "action",
+      "lane": "L",
+      "x": 440,
+      "y": 230,
+      "width": 100,
+      "height": 40
+    },
+    {
+      "id": "J",
+      "label": "J",
+      "type": "join",
+      "lane": "L",
+      "x": 170,
+      "y": 360,
+      "width": 300,
+      "height": 10
+    },
+    {
+      "id": "D",
+      "label": "D",
+      "type": "action",
+      "lane": "L",
+      "x": 270,
+      "y": 460,
+      "width": 100,
+      "height": 40
+    }
+  ],
+  "edges": [
+    {
+      "id": "e0",
+      "from": "F",
+      "to": "B",
+      "type": "controlFlow"
+    },
+    {
+      "id": "e1",
+      "from": "F",
+      "to": "C",
+      "type": "controlFlow"
+    },
+    {
+      "id": "e2",
+      "from": "B",
+      "to": "J",
+      "type": "controlFlow"
+    },
+    {
+      "id": "e3",
+      "from": "C",
+      "to": "J",
+      "type": "controlFlow"
+    },
+    {
+      "id": "e4",
+      "from": "J",
+      "to": "D",
+      "type": "controlFlow"
+    }
+  ]
+}

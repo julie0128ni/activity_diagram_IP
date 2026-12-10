@@ -1,0 +1,111 @@
+{
+  "name": "alternative",
+  "lanes": [
+    {
+      "id": "L",
+      "name": "Hierarchy demo",
+      "width": 700,
+      "order": 0
+    }
+  ],
+  "nodes": [
+    {
+      "id": "A",
+      "label": "A",
+      "type": "action",
+      "lane": "L",
+      "x": 270,
+      "y": 80,
+      "width": 100,
+      "height": 40
+    },
+    {
+      "id": "Q",
+      "label": "Q",
+      "type": "decision",
+      "lane": "L",
+      "x": 270,
+      "y": 180,
+      "width": 100,
+      "height": 40
+    },
+    {
+      "id": "B",
+      "label": "B",
+      "type": "action",
+      "lane": "L",
+      "x": 100,
+      "y": 280,
+      "width": 100,
+      "height": 40
+    },
+    {
+      "id": "C",
+      "label": "C",
+      "type": "action",
+      "lane": "L",
+      "x": 440,
+      "y": 280,
+      "width": 100,
+      "height": 40
+    },
+    {
+      "id": "M",
+      "label": "M",
+      "type": "merge",
+      "lane": "L",
+      "x": 270,
+      "y": 380,
+      "width": 100,
+      "height": 40
+    },
+    {
+      "id": "D",
+      "label": "D",
+      "type": "action",
+      "lane": "L",
+      "x": 270,
+      "y": 480,
+      "width": 100,
+      "height": 40
+    }
+  ],
+  "edges": [
+    {
+      "id": "e0",
+      "from": "A",
+      "to": "Q",
+      "type": "controlFlow"
+    },
+    {
+      "id": "e1",
+      "from": "Q",
+      "to": "B",
+      "type": "controlFlow"
+    },
+    {
+      "id": "e2",
+      "from": "Q",
+      "to": "C",
+      "type": "controlFlow"
+    },
+    {
+      "id": "e3",
+      "from": "B",
+      "to": "M",
+      "type": "controlFlow"
+    },
+    {
+      "id": "e4",
+      "from": "C",
+      "to": "M",
+      "type": "controlFlow"
+    },
+    {
+      "id": "e5",
+      "from": "M",
+      "to": "D",
+      "type": "controlFlow"
+    }
+  ]
+}

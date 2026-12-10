@@ -1,0 +1,229 @@
+{
+  "name": "nested",
+  "lanes": [
+    {
+      "id": "L",
+      "name": "Hierarchy demo",
+      "width": 700,
+      "order": 0
+    }
+  ],
+  "nodes": [
+    {
+      "id": "A1",
+      "label": "A1",
+      "type": "action",
+      "lane": "L",
+      "x": 270,
+      "y": 180,
+      "width": 100,
+      "height": 40
+    },
+    {
+      "id": "A2",
+      "label": "A2",
+      "type": "action",
+      "lane": "L",
+      "x": 270,
+      "y": 280,
+      "width": 100,
+      "height": 40
+    },
+    {
+      "id": "A3",
+      "label": "A3",
+      "type": "action",
+      "lane": "L",
+      "x": 270,
+      "y": 380,
+      "width": 100,
+      "height": 40
+    },
+    {
+      "id": "A4",
+      "label": "A4",
+      "type": "action",
+      "lane": "L",
+      "x": 270,
+      "y": 480,
+      "width": 100,
+      "height": 40
+    },
+    {
+      "id": "A5",
+      "label": "A5",
+      "type": "action",
+      "lane": "L",
+      "x": 270,
+      "y": 580,
+      "width": 100,
+      "height": 40
+    }
+  ],
+  "edges": [
+    {
+      "id": "e0",
+      "from": "A1",
+      "to": "A2",
+      "type": "controlFlow"
+    },
+    {
+      "id": "e1",
+      "from": "A2",
+      "to": "A3",
+      "type": "controlFlow"
+    },
+    {
+      "id": "e2",
+      "from": "A3",
+      "to": "A4",
+      "type": "controlFlow"
+    },
+    {
+      "id": "e3",
+      "from": "A4",
+      "to": "A5",
+      "type": "controlFlow"
+    }
+  ],
+  "hierarchies": [
+    {
+      "id": "payment-sequence",
+      "name": "Complete sequence",
+      "entryNode": "A1",
+      "memberNodes": [
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5"
+      ],
+      "parentId": null,
+      "childIds": [
+        "processing"
+      ],
+      "boundaryControlFlows": [],
+      "boundaryObjectFlows": [],
+      "interface": {
+        "inputs": [],
+        "outputs": []
+      },
+      "geometry": {
+        "x": 242,
+        "y": 152,
+        "width": 156,
+        "height": 496
+      },
+      "savedMembership": [
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5"
+      ]
+    },
+    {
+      "id": "processing",
+      "name": "Processing",
+      "entryNode": "A2",
+      "memberNodes": [
+        "A2",
+        "A3",
+        "A4",
+        "A5"
+      ],
+      "parentId": "payment-sequence",
+      "childIds": [
+        "processing-detail"
+      ],
+      "boundaryControlFlows": [
+        {
+          "id": "e0",
+          "from": "A1",
+          "to": "A2",
+          "type": "control",
+          "direction": "in",
+          "originalType": "controlFlow"
+        }
+      ],
+      "boundaryObjectFlows": [],
+      "interface": {
+        "inputs": [
+          {
+            "id": "e0",
+            "from": "A1",
+            "to": "A2",
+            "type": "control",
+            "direction": "in",
+            "originalType": "controlFlow"
+          }
+        ],
+        "outputs": []
+      },
+      "geometry": {
+        "x": 250,
+        "y": 260,
+        "width": 140,
+        "height": 380
+      },
+      "savedMembership": [
+        "A2",
+        "A3",
+        "A4",
+        "A5"
+      ]
+    },
+    {
+      "id": "processing-detail",
+      "name": "Processing detail",
+      "entryNode": "A2",
+      "memberNodes": [
+        "A2",
+        "A3",
+        "A4",
+        "A5"
+      ],
+      "parentId": "processing",
+      "childIds": [],
+      "boundaryControlFlows": [
+        {
+          "id": "e0",
+          "from": "A1",
+          "to": "A2",
+          "type": "control",
+          "direction": "in",
+          "originalType": "controlFlow"
+        }
+      ],
+      "boundaryObjectFlows": [],
+      "interface": {
+        "inputs": [
+          {
+            "id": "e0",
+            "from": "A1",
+            "to": "A2",
+            "type": "control",
+            "direction": "in",
+            "originalType": "controlFlow"
+          }
+        ],
+        "outputs": []
+      },
+      "geometry": {
+        "x": 258,
+        "y": 268,
+        "width": 124,
+        "height": 364
+      },
+      "savedMembership": [
+        "A2",
+        "A3",
+        "A4",
+        "A5"
+      ]
+    }
+  ],
+  "meta": {
+    "processAlgebraSynchronized": false
+  }
+}
