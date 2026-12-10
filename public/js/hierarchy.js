@@ -15,7 +15,8 @@ function parallelGroups(d){
   if(!incoming.has(e.to))incoming.set(e.to,new Set());
   incoming.get(e.to).add(e.from);
  }
- const targets=d.nodes.filter(n=>(n.type==='join'||n.type==='action')&&incoming.get(n.id)?.size>1);
+ const synchronizationTypes=new Set(['join','action','accepteventaction','sendsignalaction']);
+ const targets=d.nodes.filter(n=>synchronizationTypes.has(n.type)&&incoming.get(n.id)?.size>1);
  const groups=[];
  for(const fork of d.nodes.filter(n=>n.type==='fork')){
   const branches=next.get(fork.id);
@@ -43,7 +44,7 @@ function parallelGroups(d){
      related.add(other);
     }
    }
-   if(related.size>1)groups.push({fork:fork.id,join:target.id,implicit:target.type==='action',branches:[...related]});
+   if(related.size>1)groups.push({fork:fork.id,join:target.id,implicit:target.type!=='join',branches:[...related]});
   }
  }
  return groups;

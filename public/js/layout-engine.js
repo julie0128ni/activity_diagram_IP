@@ -114,6 +114,8 @@
     end: 'final', final: 'final', activityfinal: 'final', flowfinal: 'final', finalnode: 'final',
     decision: 'decision', branch: 'decision', choice: 'decision',
     merge: 'merge', fork: 'fork', join: 'join', sync: 'fork', synchronization: 'fork',
+    accepteventaction: 'accepteventaction', sendsignalaction: 'sendsignalaction',
+    exceptionhandler: 'exceptionhandler',
   };
 
   function normType(t) {

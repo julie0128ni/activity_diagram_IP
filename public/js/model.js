@@ -115,6 +115,9 @@
       o.label = rawLabel !== undefined ? String(rawLabel) : o.id;
       const originalNodeType = pick(o, ['type', 'kind', 'nodeType']);
       o.type = AL.normType(originalNodeType);
+      if (o.type === 'action' && o.originalNodeType) {
+        o.type = AL.normType(o.originalNodeType);
+      }
       if (originalNodeType && o.type === 'action' && !/^(action|activity|task|process)$/i.test(String(originalNodeType)) && o.originalNodeType === undefined) o.originalNodeType = String(originalNodeType);
       if (o.type !== 'action' && rawLabel === undefined && /^(start|end|initial|final|fork|join|merge)/i.test(o.id)) {
         o.label = '';
@@ -722,7 +725,10 @@
     if (!n) return null;
     const cx = n.x + n.width / 2, cy = n.y + n.height / 2;
     Object.assign(n, props);
-    if ('type' in props) n.type = AL.normType(n.type);
+    if ('type' in props) {
+      n.type = AL.normType(n.type);
+      delete n.originalNodeType;
+    }
     if ('label' in props || 'type' in props) {
       Object.assign(n, AL.nodeSize(n, true, shapeModeOf(doc)));
       n.x = Math.round(cx - n.width / 2);

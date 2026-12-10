@@ -769,6 +769,9 @@
   // ------------------------------------------------------ properties --
   const TYPES = [
     ['action', '活動 Action（矩形）'],
+    ['accepteventaction', '接收事件 Accept Event Action'],
+    ['sendsignalaction', '發送訊號 Send Signal Action'],
+    ['exceptionhandler', '例外處理 Exception Handler'],
     ['initial', '起始 Initial'],
     ['final', '結束 Final'],
     ['decision', '決策 Decision（菱形）'],

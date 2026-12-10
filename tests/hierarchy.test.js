@@ -184,6 +184,26 @@ test('the canonical StructuredActivityNode type survives saving and reopening',(
 });
 
 
+test('special node types survive hierarchy export and legacy document reopening',()=>{
+ const d=graph(['A','S','E'],[['A','S'],['S','E']],{
+  A:'AcceptEventAction',S:'SendSignalAction',E:'ExceptionHandler'
+ });
+ const first=M.prepare(d).doc;
+ H.create(first,'A');
+ const saved=M.serialize(first);
+ const expected=['accepteventaction','sendsignalaction','exceptionhandler'];
+ assert.deepEqual(H.conversionData(M.prepare(saved).doc).nodes.map(n=>n.type),expected);
+
+ for(const [index,node] of saved.nodes.entries()){
+  node.originalNodeType=d.nodes[index].type;
+  node.type='action';
+ }
+ const reopened=M.prepare(saved).doc;
+ assert.deepEqual(H.conversionData(reopened).nodes.map(n=>n.type),expected);
+ M.updateNode(reopened,'A',{type:'action'});
+ assert.equal(M.prepare(M.serialize(reopened)).doc.nodes[0].type,'action');
+});
+
 test('malformed saved hierarchy collections cannot be silently discarded on import',()=>{
  const d=chain();
  d.hierarchies={id:'h',entryNode:'A',memberNodes:['A']};
