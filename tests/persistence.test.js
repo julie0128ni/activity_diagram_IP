@@ -95,4 +95,12 @@ test('server refuses to store structurally broken diagrams (C-style validation)'
   assert.match(validateDoc({ lanes: [], nodes: [{ id: 'a', x: Infinity }], edges: [] }), /finite/);
   assert.match(validateDoc([1, 2]), /JSON object/);
   assert.equal(validateDoc({ lanes: [], nodes: [{ id: 'a', x: 1, y: 2 }], edges: [{ id: 'e', source: 'a', target: 'a' }] }), null);
+  assert.match(validateDoc({
+    lanes: [], nodes: [{ id: 'a' }], edges: [],
+    hierarchies: [{ id: 'h', entryNode: 'a', memberNodes: ['a'], parentId: 'missing' }],
+  }), /Missing parent hierarchy/);
+  assert.equal(validateDoc({
+    lanes: [], nodes: [{ id: 'a' }], edges: [],
+    hierarchies: [{ id: 'h', entryNode: 'a', memberNodes: ['a'], parentId: null }],
+  }), null);
 });

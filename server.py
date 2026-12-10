@@ -33,9 +33,162 @@ def _finite(v):
     return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
 
 
+def _flow_type(edge):
+    value = edge.get("flowType") or edge.get("edgeType") or edge.get("type") or edge.get("kind") or ""
+    return "object" if re.search(r"object|data", str(value), re.I) else "control"
+
+
+def _walk(doc, root, allowed):
+    seen = set()
+    queue = [root]
+    while queue:
+        node = queue.pop(0)
+        if node in seen or node not in allowed:
+            continue
+        seen.add(node)
+        for edge in doc.get("edges", []):
+            if edge.get("from") == node:
+                queue.append(edge.get("to"))
+    return seen
+
+
+def _parallel_groups(doc):
+    next_nodes = {}
+    incoming = {}
+    for edge in doc.get("edges", []):
+        if _flow_type(edge) != "control":
+            continue
+        next_nodes.setdefault(edge.get("from"), set()).add(edge.get("to"))
+        incoming.setdefault(edge.get("to"), set()).add(edge.get("from"))
+    sync_types = {"join", "action", "accepteventaction", "sendsignalaction"}
+    targets = [n for n in doc.get("nodes", []) if n.get("type") in sync_types and len(incoming.get(n.get("id"), set())) > 1]
+    groups = []
+    for fork in [n for n in doc.get("nodes", []) if n.get("type") == "fork"]:
+        branches = next_nodes.get(fork.get("id"), set())
+        if len(branches) < 2:
+            continue
+        for target in targets:
+            inputs = {}
+            for branch in branches:
+                seen = {fork.get("id")}
+                pending = [(fork.get("id"), branch)]
+                sources = set()
+                while pending:
+                    source, node = pending.pop()
+                    if node == target.get("id"):
+                        sources.add(source)
+                        continue
+                    if node in seen:
+                        continue
+                    seen.add(node)
+                    for to in next_nodes.get(node, set()):
+                        pending.append((node, to))
+                if sources:
+                    inputs[branch] = sources
+            related = set()
+            entries = list(inputs.items())
+            for index, (branch, sources) in enumerate(entries):
+                for other, other_sources in entries[index + 1:]:
+                    if sources.issubset(other_sources) or other_sources.issubset(sources):
+                        continue
+                    related.add(branch)
+                    related.add(other)
+            if len(related) > 1:
+                groups.append({"fork": fork.get("id"), "join": target.get("id"),
+                               "implicit": target.get("type") != "join", "branches": list(related)})
+    return groups
+
+
+def _hierarchy_ancestors(doc, node_id):
+    ancestors = set()
+    records = {h.get("id"): h for h in doc.get("hierarchies", [])}
+    while node_id and node_id not in ancestors:
+        ancestors.add(node_id)
+        node_id = records.get(node_id, {}).get("parentId")
+    return ancestors
+
+
+def _validate_hierarchy_region(doc, ids, root, parent_id=None, editing_id=None, groups=None):
+    members = set(ids)
+    all_nodes = {n.get("id") for n in doc.get("nodes", [])}
+    if not members or root not in members or not members.issubset(all_nodes):
+        return "A region must contain a valid entry and at least one node."
+    if len(members) != len(ids):
+        return "Duplicate member node."
+    records = {h.get("id"): h for h in doc.get("hierarchies", [])}
+    parent = records.get(parent_id)
+    if parent_id and (not parent or not members.issubset(set(parent.get("memberNodes", [])))):
+        return "Cannot cross the parent boundary."
+    if len(_walk(doc, root, members)) != len(members):
+        return "Multiple independent entry branches or unreachable members."
+    incoming = [e for e in doc.get("edges", []) if e.get("from") not in members and e.get("to") in members]
+    if any(_flow_type(e) == "control" and e.get("to") != root for e in incoming):
+        return "External control flow enters a non-entry node."
+    groups = groups or _parallel_groups(doc)
+    for node in [n for n in doc.get("nodes", []) if n.get("id") in members and
+                 (n.get("type") == "join" or any(g.get("implicit") and g.get("join") == n.get("id") for g in groups))]:
+        edges = [e for e in doc.get("edges", []) if e.get("to") == node.get("id") and _flow_type(e) == "control"]
+        if any(e.get("from") in members for e in edges) and any(e.get("from") not in members for e in edges):
+            return "Join would mix internal and external parallel branches." if node.get("type") == "join" else f"Action {node.get('id')} may synchronize parallel control inputs across the boundary."
+    for group in groups:
+        if group.get("fork") in members and any(b in members for b in group.get("branches", [])) and any(b not in members for b in group.get("branches", [])):
+            return f"Fork {group.get('fork')} has parallel branches to {'synchronizing action' if group.get('implicit') else 'join'} {group.get('join')} on both sides of the boundary. Include all branch starts or leave them all outside."
+    ancestors = _hierarchy_ancestors(doc, parent_id)
+    for hierarchy in doc.get("hierarchies", []):
+        if hierarchy.get("id") == editing_id or hierarchy.get("id") in ancestors:
+            continue
+        other_members = set(hierarchy.get("memberNodes", []))
+        parents = _hierarchy_ancestors(doc, hierarchy.get("parentId"))
+        child = parents.__contains__(editing_id)
+        if child and not other_members.issubset(members):
+            return "Cannot split or exclude an existing child hierarchy."
+        if not child and members.intersection(other_members) and not other_members.issubset(members):
+            return "Hierarchies cannot partially overlap."
+    return None
+
+
+def _validate_hierarchy_document(doc):
+    records = doc.get("hierarchies")
+    if records is None:
+        return None
+    if not isinstance(records, list):
+        return "Invalid hierarchy records."
+    by_id = {}
+    for hierarchy in records:
+        if not isinstance(hierarchy, dict) or not isinstance(hierarchy.get("id"), str) or not hierarchy.get("id") or not isinstance(hierarchy.get("memberNodes"), list):
+            return "Invalid hierarchy record."
+        if hierarchy.get("id") in by_id:
+            return f"Duplicate hierarchy ID: {hierarchy.get('id')}."
+        by_id[hierarchy.get("id")] = hierarchy
+    chains = {}
+    for hierarchy in records:
+        seen = {hierarchy.get("id")}
+        parent_id = hierarchy.get("parentId")
+        while parent_id is not None:
+            if parent_id not in by_id:
+                return f"Missing parent hierarchy: {parent_id}."
+            if parent_id in seen:
+                return f"Parent cycle involving hierarchy {hierarchy.get('id')}."
+            seen.add(parent_id)
+            parent_id = by_id[parent_id].get("parentId")
+        chains[hierarchy.get("id")] = seen
+    groups = _parallel_groups(doc)
+    for hierarchy in records:
+        problem = _validate_hierarchy_region(doc, hierarchy.get("memberNodes"), hierarchy.get("entryNode"), hierarchy.get("parentId"), hierarchy.get("id"), groups)
+        if problem:
+            return problem
+    for index, hierarchy in enumerate(records):
+        members = set(hierarchy.get("memberNodes", []))
+        for other in records[index + 1:]:
+            if hierarchy.get("id") in chains.get(other.get("id"), set()) or other.get("id") in chains.get(hierarchy.get("id"), set()):
+                continue
+            if members.intersection(other.get("memberNodes", [])):
+                return f"Unrelated hierarchies {hierarchy.get('id')} and {other.get('id')} overlap."
+    return None
+
+
 def validate_doc(doc):
-    """Graph-integrity check before saving (same rules as server.js validateDoc,
-    adopted from candidate C's storage.validate_diagram). Returns error or None."""
+    """Graph-integrity and hierarchy check before saving. Returns error or None."""
     if not isinstance(doc, dict):
         return "document must be a JSON object"
     if not all(isinstance(doc.get(k), list) for k in ("lanes", "nodes", "edges")):
@@ -60,7 +213,7 @@ def validate_doc(doc):
         for p in e.get("waypoints") or []:
             if not isinstance(p, dict) or not _finite(p.get("x")) or not _finite(p.get("y")):
                 return 'edge "%s": waypoints must be finite {x, y}' % e.get("id")
-    return None
+    return _validate_hierarchy_document(doc)
 
 
 class StudioHandler(BaseHTTPRequestHandler):

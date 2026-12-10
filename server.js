@@ -7,6 +7,7 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const ActivityHierarchy = require('./public/js/hierarchy');
 
 const args = process.argv.slice(2);
 const argVal = (flag, def) => { const i = args.indexOf(flag); return i >= 0 ? args[i + 1] : def; };
@@ -133,6 +134,8 @@ function validateDoc(doc) {
       if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) return `edge "${e.id}": waypoints must be finite {x, y}`;
     }
   }
+  const hierarchy = ActivityHierarchy.validateDocument(doc);
+  if (!hierarchy.ok) return hierarchy.message;
   return null;
 }
 

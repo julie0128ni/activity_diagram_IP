@@ -26,8 +26,15 @@ async function until(fn){for(let i=0;i<100;i++){const value=await fn();if(value)
   const pages=await (await fetch('http://127.0.0.1:'+port+'/json/list')).json();
   ws=new WebSocket(pages.find(p=>p.type==='page').webSocketDebuggerUrl);
   await once(ws,'open');
-  let sequence=0;const pending=new Map();
-  ws.addEventListener('message',e=>{const msg=JSON.parse(e.data), req=pending.get(msg.id);if(req){pending.delete(msg.id);msg.error?req.reject(Error(msg.error.message)):req.resolve(msg.result);}});
+  let sequence=0;const pending=new Map(),consoleErrors=[],networkFailures=[];
+  ws.addEventListener('message',e=>{
+   const msg=JSON.parse(e.data),req=pending.get(msg.id);
+   if(req){pending.delete(msg.id);msg.error?req.reject(Error(msg.error.message)):req.resolve(msg.result);}
+   if(msg.method==='Runtime.exceptionThrown')consoleErrors.push(msg.params.exceptionDetails.exception?.description||msg.params.exceptionDetails.text);
+   if(msg.method==='Runtime.consoleAPICalled'&&msg.params.type==='error')consoleErrors.push(msg.params.args.map(a=>a.value||a.description).join(' '));
+   if(msg.method==='Log.entryAdded'&&msg.params.entry.level==='error')consoleErrors.push(msg.params.entry.text);
+   if(msg.method==='Network.loadingFailed')networkFailures.push(msg.params.errorText);
+  });
   const send=(method,params={})=>new Promise((resolve,reject)=>{const commandId=++sequence; const timer=setTimeout(()=>{pending.delete(commandId);reject(Error('Chrome command timed out: '+method));},8000);pending.set(commandId,{resolve:value=>{clearTimeout(timer);resolve(value);},reject:error=>{clearTimeout(timer);reject(error);}});ws.send(JSON.stringify({id:commandId,method,params}));});
   const run=async expression=>{const r=await send('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true});if(r.exceptionDetails)throw Error(r.exceptionDetails.exception?.description||r.exceptionDetails.text);return r.result.value;};
   const rect=selector=>run('(()=>{const el=document.querySelector('+JSON.stringify(selector)+');if(!el)return null; const r=el.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};})()');
@@ -36,7 +43,7 @@ async function until(fn){for(let i=0;i<100;i++){const value=await fn();if(value)
    await send('Input.dispatchKeyEvent', {type:'keyDown', key, code:key, windowsVirtualKeyCode});
    await send('Input.dispatchKeyEvent', {type:'keyUp', key, code:key, windowsVirtualKeyCode});
   }
-  await send('Page.enable'); ws.addEventListener('message', e=>{if(JSON.parse(e.data).method==='Page.javascriptDialogOpening')void send('Page.handleJavaScriptDialog',{accept:true});}); await send('Page.setDownloadBehavior',{behavior:'deny'}); await send('Page.navigate',{url:'http://127.0.0.1:'+server.address().port+'/'});
+  await send('Page.enable'); await send('Runtime.enable'); await send('Log.enable'); await send('Network.enable'); ws.addEventListener('message', e=>{if(JSON.parse(e.data).method==='Page.javascriptDialogOpening')void send('Page.handleJavaScriptDialog',{accept:true});}); await send('Page.setDownloadBehavior',{behavior:'deny'}); await send('Page.navigate',{url:'http://127.0.0.1:'+server.address().port+'/'});
   await until(()=>run('document.readyState==="complete"&&!!window.HierarchyUI'));
 
 
@@ -357,6 +364,25 @@ async function until(fn){for(let i=0;i<100;i++){const value=await fn();if(value)
   assert.equal(await run('__editor.state.doc.nodes.find(n=>n.id==="A3").type'),'decision');
   assert.equal(await run('__editor.state.doc.meta.processAlgebraSynchronized'),false);
   console.log('PASS targeted QA draft isolation and semantic versus geometric changes');
+
+  const fileUrl='file:///'+path.resolve(__dirname,'../public/index.html').replace(/\\/g,'/');
+  await run('__editor.state.dirty=false');
+  await send('Page.navigate',{url:fileUrl});
+  await until(()=>run('document.readyState===\"complete\"&&!!window.ActivityStorage'));
+  const localPayload={meta:{name:'local-hierarchy'},lanes:[{id:'L',name:'L'}],nodes:[{id:'A',lane:'L',type:'action',x:100,y:100}],edges:[],hierarchies:[{id:'local-h',entryNode:'A',memberNodes:['A'],parentId:null}]};
+  await run('ActivityStorage.save("local-hierarchy",'+JSON.stringify(localPayload)+').then(()=>true)');
+  const localSaved=await run('ActivityStorage.load("local-hierarchy")');
+  assert.deepEqual(localSaved.hierarchies,localPayload.hierarchies);
+  await send('Page.navigate',{url:fileUrl});
+  await until(()=>run('document.readyState===\"complete\"&&!!window.ActivityStorage'));
+  const localReopened=await run('ActivityStorage.load("local-hierarchy")');
+  assert.deepEqual(localReopened.hierarchies,localPayload.hierarchies);
+  await run('localStorage.clear()');
+  console.log('PASS localStorage save and reopen');
+  const appConsoleErrors=consoleErrors.filter(e=>!e.includes("Blocked attempt to show a 'beforeunload' confirmation panel"));
+  assert.deepEqual(appConsoleErrors,[],'browser console errors');
+  assert.deepEqual(networkFailures,[],'browser network failures');
+  console.log('PASS browser console and network');
 
  }finally{ws?.close();chrome?.kill();server.close();await delay(500);if(path.dirname(path.resolve(tmp))===path.resolve(os.tmpdir())&&path.basename(tmp).startsWith('subactivity-browser-')){try{await fs.rm(tmp,{recursive:true,force:true,maxRetries:2});}catch{}}}
 })().catch(e=>{console.error(e);process.exitCode=1});

@@ -47,6 +47,122 @@ function Send-Json($Stream, [int]$StatusCode, [string]$StatusText, $Obj) {
   Send-HttpResponse $Stream $StatusCode $StatusText $bytes "application/json; charset=utf-8"
 }
 
+function Get-FlowType($Edge) {
+  $value = if ($Edge.flowType) { $Edge.flowType } elseif ($Edge.edgeType) { $Edge.edgeType } elseif ($Edge.type) { $Edge.type } elseif ($Edge.kind) { $Edge.kind } else { "" }
+  if ([string]$value -match "object|data") { return "object" }
+  return "control"
+}
+
+function Get-HierarchyAncestors($Doc, $Id) {
+  $records = @{}
+  foreach ($hierarchy in @($Doc.hierarchies)) { $records[$hierarchy.id] = $hierarchy }
+  $seen = @{}
+  while ($Id -and -not $seen.ContainsKey([string]$Id)) {
+    $seen[[string]$Id] = $true
+    $Id = $records[[string]$Id].parentId
+  }
+  return $seen
+}
+
+function Test-HierarchyDocument($Doc) {
+  if ($null -eq $Doc.hierarchies) { return $null }
+  $records = @($Doc.hierarchies)
+  $byId = @{}
+  foreach ($hierarchy in $records) {
+    if ($null -eq $hierarchy -or [string]::IsNullOrEmpty([string]$hierarchy.id) -or $null -eq $hierarchy.memberNodes) {
+      return "Invalid hierarchy record."
+    }
+    if ($byId.ContainsKey([string]$hierarchy.id)) { return "Duplicate hierarchy ID: $($hierarchy.id)." }
+    $byId[[string]$hierarchy.id] = $hierarchy
+  }
+  foreach ($hierarchy in $records) {
+    $seen = @{}
+    $parentId = $hierarchy.parentId
+    while ($null -ne $parentId) {
+      if (-not $byId.ContainsKey([string]$parentId)) { return "Missing parent hierarchy: $parentId." }
+      if ($seen.ContainsKey([string]$parentId)) { return "Parent cycle involving hierarchy $($hierarchy.id)." }
+      $seen[[string]$parentId] = $true
+      $parentId = $byId[[string]$parentId].parentId
+    }
+  }
+  $nodes = @($Doc.nodes)
+  $edges = @($Doc.edges)
+  $allNodes = @{}
+  foreach ($node in $nodes) { $allNodes[[string]$node.id] = $true }
+  $groups = @{}
+  foreach ($hierarchy in $records) {
+    $members = @{}
+    foreach ($member in @($hierarchy.memberNodes)) { $members[[string]$member] = $true }
+    if ($members.Count -eq 0 -or -not $members.ContainsKey([string]$hierarchy.entryNode) -or @($hierarchy.memberNodes).Count -ne $members.Count) {
+      return "A region must contain a valid entry and at least one node."
+    }
+    foreach ($member in $members.Keys) { if (-not $allNodes.ContainsKey($member)) { return "A region must contain a valid entry and at least one node." } }
+    if ($null -ne $hierarchy.parentId) {
+      $parent = $byId[[string]$hierarchy.parentId]
+      if ($null -eq $parent) { return "Cannot cross the parent boundary." }
+      foreach ($member in $members.Keys) {
+        if (-not @($parent.memberNodes).Contains($member)) { return "Cannot cross the parent boundary." }
+      }
+    }
+    $seen = @{}
+    $queue = New-Object System.Collections.Queue
+    $queue.Enqueue([string]$hierarchy.entryNode)
+    while ($queue.Count -gt 0) {
+      $node = [string]$queue.Dequeue()
+      if ($seen.ContainsKey($node) -or -not $members.ContainsKey($node)) { continue }
+      $seen[$node] = $true
+      foreach ($edge in $edges) { if ([string]$edge.from -eq $node) { $queue.Enqueue([string]$edge.to) } }
+    }
+    if ($seen.Count -ne $members.Count) { return "Multiple independent entry branches or unreachable members." }
+    foreach ($edge in $edges) {
+      if (-not $members.ContainsKey([string]$edge.from) -and $members.ContainsKey([string]$edge.to) -and (Get-FlowType $edge) -eq "control" -and [string]$edge.to -ne [string]$hierarchy.entryNode) {
+        return "External control flow enters a non-entry node."
+      }
+    }
+    foreach ($node in $nodes) {
+      if ($members.ContainsKey([string]$node.id) -and [string]$node.type -eq "join") {
+        $inside = $false; $outside = $false
+        foreach ($edge in $edges) {
+          if ([string]$edge.to -eq [string]$node.id -and (Get-FlowType $edge) -eq "control") {
+            if ($members.ContainsKey([string]$edge.from)) { $inside = $true } else { $outside = $true }
+          }
+        }
+        if ($inside -and $outside) { return "Join would mix internal and external parallel branches." }
+      }
+    }
+    $groups[[string]$hierarchy.id] = $members
+  }
+  for ($i = 0; $i -lt $records.Count; $i++) {
+    $members = $groups[[string]$records[$i].id]
+    for ($j = $i + 1; $j -lt $records.Count; $j++) {
+      $other = $groups[[string]$records[$j].id]
+      $ancestor = Get-HierarchyAncestors $Doc $records[$i].parentId
+      $otherAncestor = Get-HierarchyAncestors $Doc $records[$j].parentId
+      if ($ancestor.ContainsKey([string]$records[$j].id) -or $otherAncestor.ContainsKey([string]$records[$i].id)) { continue }
+      foreach ($member in $members.Keys) {
+        if ($other.ContainsKey($member)) { return "Unrelated hierarchies $($records[$i].id) and $($records[$j].id) overlap." }
+      }
+    }
+  }
+  return $null
+}
+
+function Test-Document($Doc) {
+  if ($null -eq $Doc -or $null -eq $Doc.lanes -or $null -eq $Doc.nodes -or $null -eq $Doc.edges) { return "document must contain lanes, nodes, and edges arrays" }
+  $ids = @{}
+  foreach ($node in @($Doc.nodes)) {
+    if ($null -eq $node -or [string]::IsNullOrEmpty([string]$node.id)) { return "every node needs an id" }
+    if ($ids.ContainsKey([string]$node.id)) { return "duplicate node id `"$($node.id)`"" }
+    $ids[[string]$node.id] = $true
+  }
+  foreach ($edge in @($Doc.edges)) {
+    $from = if ($null -ne $edge.from) { $edge.from } else { $edge.source }
+    $to = if ($null -ne $edge.to) { $edge.to } else { $edge.target }
+    if (-not $ids.ContainsKey([string]$from) -or -not $ids.ContainsKey([string]$to)) { return "edge `"$($edge.id)`" refers to an unknown node" }
+  }
+  return Test-HierarchyDocument $Doc
+}
+
 $ip = [System.Net.IPAddress]::Parse($HostAddress)
 $listener = [System.Net.Sockets.TcpListener]::new($ip, $Port)
 $listener.Start()
@@ -137,6 +253,17 @@ try {
             continue
           }
           if ($method -eq "PUT") {
+            try {
+              $doc = $bodyText | ConvertFrom-Json -ErrorAction Stop
+            } catch {
+              Send-Json $stream 400 "Bad Request" @{ error = "invalid JSON" }
+              continue
+            }
+            $problem = Test-Document $doc
+            if ($problem) {
+              Send-Json $stream 400 "Bad Request" @{ error = $problem }
+              continue
+            }
             $tmpPath = "$filePath.tmp"
             [System.IO.File]::WriteAllText($tmpPath, $bodyText, [System.Text.UTF8Encoding]::new($false))
             Move-Item -LiteralPath $tmpPath -Destination $filePath -Force
