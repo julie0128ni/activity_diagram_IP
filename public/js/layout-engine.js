@@ -113,7 +113,8 @@
     start: 'initial', initial: 'initial', initialnode: 'initial',
     end: 'final', final: 'final', activityfinal: 'final', flowfinal: 'final', finalnode: 'final',
     decision: 'decision', branch: 'decision', choice: 'decision',
-    merge: 'merge', fork: 'fork', join: 'join', sync: 'fork', synchronization: 'fork',
+    merge: 'merge', fork: 'fork', forknode: 'fork', join: 'join', joinnode: 'join',
+    sync: 'fork', synchronization: 'fork',
     accepteventaction: 'accepteventaction', sendsignalaction: 'sendsignalaction',
     exceptionhandler: 'exceptionhandler',
   };

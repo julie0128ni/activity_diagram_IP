@@ -32,6 +32,16 @@ test('removing a boundary keeps the graph and reparents its nested regions',()=>
 });
 test('decision and merge',()=>{const d=graph(['A','Q','B','C','M','D'],[['A','Q'],['Q','B'],['Q','C'],['B','M'],['C','M'],['M','D']],{Q:'decision',M:'merge'});assert.equal(H.create(d,'A').memberNodes.length,6);assert.deepEqual(H.maximal(d,'B',H.list(d)[0].id),['B']);});
 test('fork and join; no absorption of external join',()=>{const d=graph(['F','B','C','J','D'],[['F','B'],['F','C'],['B','J'],['C','J'],['J','D']],{F:'fork',J:'join'});assert.deepEqual(H.maximal(d,'B'),['B']);const h=H.create(d,'F');assert.equal(h.memberNodes.length,5);assert.equal(H.proposal(d,h,['B','C','J','D']).ok,false);});
+test('ForkNode and JoinNode imports retain the parallel boundary rules', () => {
+ const input = graph(['F','B','C','J','D'], [['F','B'],['F','C'],['B','J'],['C','J'],['J','D']], { F:'ForkNode', J:'JoinNode' });
+ const { doc } = M.prepare(input);
+ assert.deepEqual(doc.nodes.filter(n => n.id === 'F' || n.id === 'J').map(n => n.type), ['fork','join']);
+ const region = H.create(doc, 'F');
+ assert.deepEqual([...region.memberNodes].sort(), ['B','C','D','F','J']);
+ assert.equal(H.candidates(doc, region, ['F','B','C']).C, 'fixed');
+ assert.throws(() => H.accept(doc, region, ['F','B']), /Fork F.*join J/);
+ assert.deepEqual([...region.memberNodes].sort(), ['B','C','D','F','J']);
+});
 test('object flow boundaries and persistence',()=>{const d=graph(['A','B','X','Y'],[['A','B'],['X','B','objectFlow'],['B','Y','objectFlow']],{X:'object',Y:'object'});const h=H.create(d,'A');H.accept(d,h,['A','B']);assert.equal(h.boundaryObjectFlows.length,2);assert.equal(h.interface.inputs[0].from,'X');const restored=M.normalize(M.serialize(d)).doc;assert.deepEqual(restored.hierarchies,d.hierarchies);assert.equal(restored.nodes.find(n=>n.id==='X').type,'object');});
 
 test('sequence edits recalculate both ends and restore the original entry',()=>{

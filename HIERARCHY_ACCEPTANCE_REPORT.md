@@ -7,13 +7,24 @@
 | 測試 | 執行方式 | 通過 | 失敗 |
 |---|---|---:|---:|
 | 前一輪完整基準 | `npm test` | 119 | 0 |
-| 最終完整套件 | `npm test` | 120 | 0 |
-| 最終階層和儲存測試 | `tests/hierarchy.test.js` 與 `tests/hierarchy-storage.test.js` | 27 | 0 |
-| 第 19 節瀏覽器驗收 | `node tools/test-hierarchy-browser.cjs` | 24 | 0 |
+| 先前 V1 完整套件 | `npm test` | 120 | 0 |
+| 本輪完整套件 | `npm test` | 122 | 0 |
+| 本輪階層與儲存測試（包含於 122 項） | `node --test tests/hierarchy.test.js tests/hierarchy-storage.test.js` | 29 | 0 |
+| 本輪第 19 節瀏覽器驗收 | `node tools/test-hierarchy-browser.cjs` | 24 | 0 |
+| 本輪瀏覽器 bug 回歸（P1、P2） | `node tools/test-hierarchy-browser.cjs` | 2 | 0 |
+
+本輪於 2026-12-10 在以 `c999e7a` 為基礎、已套用修正的工作目錄重跑。Node 測試使用 Node.js v20.19.5，瀏覽器驗收使用 Node.js v22.24.0 與 Chrome 158.0.8127.108。
 
 瀏覽器使用實際 Chrome 滑鼠與鍵盤事件、既有匯入處理和本機 REST 儲存。另驗證三層巢狀範例匯入。測試中暫時移除一條圖邊以觸發確認時的重新驗證，復原連線後再成功提交。儲存驗收清除了瀏覽器本機儲存，並由伺服器重新載入四層階層。
 
+## 兩項 bug 重測
 
+| 案例 | 重測操作 | 結果 |
+|---|---|---|
+| P1 選取虛線後按 Delete 誤刪先前節點 | 匯入 `side-entry.json`，以 B 建立子活動。先選 X，再選 B 的虛線框，依序按 Delete、Backspace。重新選 X 後再按 Delete。 | **通過**。選取虛線框時，側欄顯示子活動，X、連線 `e3` 與階層資料均保留。重新選取 X 後，Delete 正常刪除 X 和 `e3`，B 的子活動保留。 |
+| P2 `ForkNode`／`JoinNode` 匯入被當成 Action | 將 `parallel.json` 暫存副本中的 F、J 類型改為 `ForkNode`、`JoinNode`，透過檔案輸入匯入。從 F 建立子活動，在草稿依序嘗試移除 D、J、C，再選 **Accept Update**。 | **通過**。F、J 正規化為 `fork`、`join`。C 仍是固定成員，嘗試移除時顯示 Fork F 與 Join J 的同步限制。確認後，伺服器 JSON 只保存合法成員 B、C、F。 |
+
+P1 與 P2 對應瀏覽器腳本的 `PASS P1`、`PASS P2`。Node 測試另驗證 `ForkNode`／`JoinNode` 的平行分支規則，以及組員新增的 `AcceptEventAction`、`SendSignalAction`、`ExceptionHandler` 在匯出和重開後仍保留類型。
 
 ## 最終核對與剩餘限制
 
@@ -22,7 +33,7 @@
 | Requirement | Status | Implementation | Test Evidence | Notes |
 |---|---|---|---|---|
 | 不具明確 Fork 的 Action 回饋與同步分類 | PARTIAL | 保留一般循環和完整控制流圖，不從輸入數量推定 token 同步 | `untyped Action feedback preserves all flows without inferring token synchronization` | `X → A → B → A` 可形成結構上的單入口區域，測試也核對縮成 `{A}` 時的兩入一出。若建模意圖是隱含同步，編輯器無法由這個圖型證明其 token 語意；應明示 Join 或 Merge。 |
-| 測試工具版本及啟動錯誤 | PASS | Browser E2E 前置檢查與 Chrome 啟動診斷 | Node.js v24.19.0、Chrome 158.0.8127.108；停用全域 WebSocket 時得到明確錯誤 | 編輯器 runtime Node.js 18+；Windows 完整測試建議使用 Node.js 22+。Browser E2E 需要 Node.js 22+、可用的全域 WebSocket 及支援無頭模式／CDP 的 Chrome 或 Chromium。 |
+| 測試工具版本及啟動錯誤 | PASS | Browser E2E 前置檢查與 Chrome 啟動診斷 | 先前於 Node.js v24.19.0、Chrome 158.0.8127.108 驗證，停用全域 WebSocket 時得到明確錯誤 | 編輯器 runtime Node.js 18+。Browser E2E 需要 Node.js 22+、可用的全域 WebSocket 及支援無頭模式／CDP 的 Chrome 或 Chromium。 |
 
 ## 前一輪獨立 QA 重判
 
@@ -133,6 +144,6 @@
 - 新增 8 項自動測試和 2 項 Chrome 回歸檢查。重現的缺陷包括非法階層資料被接受或丟棄、Action 的可能同步漏判、Merge 後的同步誤判、節點類型重開遺失、同頁面儲存順序，以及低縮放外框的點擊範圍。
 - 對已取得的 DOCX，24 項瀏覽器驗收均有重新執行的通過證據。跨分頁寫入衝突和尚未提供的外部整合未驗證，因此本報告不宣稱所有版本或外部整合均已完成。
 
-## 最後一輪變更
+## 前一輪收尾變更
 
 修改 hierarchy.js、hierarchy-ui.js、editor.js、階層模型測試、瀏覽器腳本、README 與本報告。新增兩項模型回歸及一組瀏覽器交易與同步檢查。跨分頁寫入衝突及外部流程代數轉換仍未驗證。

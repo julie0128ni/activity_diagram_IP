@@ -22,7 +22,7 @@
   const state = {
     doc: null,
     name: 'order-fulfilment',
-    sel: null,          // { kind: 'node' | 'edge' | 'lane', id: string }
+    sel: null,          // { kind: 'node' | 'edge' | 'lane' | 'hierarchy', id: string }
     mode: 'select',     // 'select' | 'addNode' | 'connect'
     connectFrom: null,
     view: { x: 28, y: 20, k: 1 },
@@ -130,8 +130,9 @@
   function validateSelection() {
     const s = state.sel;
     if (!s) return;
-    const list = s.kind === 'node' ? state.doc.nodes : s.kind === 'edge' ? state.doc.edges : state.doc.lanes;
-    if (!list.some(o => o.id === s.id)) state.sel = null;
+    const { nodes, edges, lanes, hierarchies } = state.doc;
+    const items = { node: nodes, edge: edges, lane: lanes, hierarchy: hierarchies };
+    if (!items[s.kind]?.some(o => o.id === s.id)) state.sel = null;
   }
 
   function afterChange() {
@@ -329,10 +330,11 @@
     const doc = state.doc;
     if (!doc) return;
     const v = state.view;
+    const selectedHierarchyId = state.sel?.kind === 'hierarchy' ? state.sel.id : null;
     svg.innerHTML = MARKERS +
       `<g id="vp" transform="translate(${r1(v.x)} ${r1(v.y)}) scale(${v.k})">` +
       `<g class="lanes">${laneMarkup(doc)}</g><g class="edges">${edgeMarkup(doc)}</g>` +
-      `<g class="hierarchies">${HU.markup(doc)}</g><g class="nodes">${nodeMarkup(doc)}</g><g class="handles">${handleMarkup(doc)}</g></g>`;
+      `<g class="hierarchies">${HU.markup(doc, { selectedId: selectedHierarchyId })}</g><g class="nodes">${nodeMarkup(doc)}</g><g class="handles">${handleMarkup(doc)}</g></g>`;
     svg.setAttribute('class', 'mode-' + state.mode + (state.drag && state.drag.type === 'pan' ? ' panning' : ''));
     $('#zoom-label').textContent = Math.round(v.k * 100) + '%';
     document.querySelectorAll('[data-mode]').forEach(b => b.classList.toggle('active', b.dataset.mode === state.mode));
@@ -373,7 +375,7 @@
     const doc = state.doc;
     const W = doc.lanes.reduce((s, l) => s + l.width, 0);
     const H = doc.lanes.length ? doc.lanes[0].height : 400;
-    const body = `<g>${laneMarkup(doc, true)}</g><g>${edgeMarkup(doc, true)}</g><g>${HU.markup(doc,true)}</g><g>${nodeMarkup(doc, true)}</g>`;
+    const body = `<g>${laneMarkup(doc, true)}</g><g>${edgeMarkup(doc, true)}</g><g>${HU.markup(doc, { clean: true })}</g><g>${nodeMarkup(doc, true)}</g>`;
     const text = `<svg xmlns="http://www.w3.org/2000/svg" width="${W + 20}" height="${H + 20}" viewBox="-10 -10 ${W + 20} ${H + 20}"><style>${EXPORT_STYLE}</style>${MARKERS}<rect x="-10" y="-10" width="${W + 20}" height="${H + 20}" fill="#fff"/>${body}</svg>`;
     download(ST.safeName(state.name) + '.svg', text, 'image/svg+xml');
   }
@@ -727,7 +729,7 @@
 
   function deleteSelection() {
     const s = state.sel;
-    if (!s) return;
+    if (!s || s.kind === 'hierarchy') return;
     const doc = state.doc;
     if (s.kind === 'node') mutate(() => M.deleteNode(doc, s.id));
     else if (s.kind === 'edge') mutate(() => M.deleteEdge(doc, s.id));
@@ -787,7 +789,7 @@
     if (!doc) return;
     let h = '';
     if (!s) {
-      h = `<h2>選取項目屬性</h2><p class="muted small">點擊畫布上的節點、箭頭連線或泳道標題以檢視或修改屬性。</p>`;
+      h = `<h2>選取項目屬性</h2><p class="muted small">點擊畫布上的節點、箭頭連線、泳道標題或子活動邊界以檢視屬性。</p>`;
     } else if (s.kind === 'node') {
       const n = M.nodeById(doc, s.id);
       if (!n) { state.sel = null; renderProps(); return; }
@@ -811,6 +813,13 @@
         <div class="row"><label>控制點</label><span class="small">${e.manual ? '手動鎖定' : '自動避障'}（${(e.waypoints || []).length} 個控制點）</span></div>
         <label class="check-row"><input type="checkbox" data-field="isBackEdge" ${e.isBackEdge ? 'checked' : ''}> 迴圈／回邊虛線樣式（Loop Back-Edge）</label>
         <div class="btn-row"><button data-cmd="reset-edge">重設自動路徑</button><button data-cmd="reverse-edge">反轉方向</button><button class="danger" data-cmd="delete">刪除連線</button></div>`;
+    } else if (s.kind === 'hierarchy') {
+      const region = doc.hierarchies?.find(h => h.id === s.id);
+      if (!region) { state.sel = null; renderProps(); return; }
+      h = `<h2>子活動 · ${esc(region.name || region.id)}</h2>
+        <div class="row"><label>入口</label><span class="small">${esc(region.entryNode)}</span></div>
+        <div class="row"><label>成員數</label><span class="small">${region.memberNodes.length}</span></div>
+        <p class="muted small" style="overflow-wrap:anywhere">${esc(region.id)}</p>`;
     } else if (s.kind === 'lane') {
       const l = M.laneById(doc, s.id);
       if (!l) { state.sel = null; renderProps(); return; }
@@ -827,6 +836,7 @@
   function refreshPropsValues() {
     const s = state.sel;
     if (!s || !state.doc) return;
+    if (s.kind === 'hierarchy') { renderProps(); return; }
     const obj = s.kind === 'node' ? M.nodeById(state.doc, s.id) : s.kind === 'lane' ? M.laneById(state.doc, s.id) : null;
     if (!obj && s.kind !== 'edge') { validateSelection(); renderProps(); return; }
     if (!obj) return;
@@ -1234,7 +1244,7 @@
     renderProps();
   }
 
-  HU.attach({state,svg,render,mutate,toast,save,restoreHierarchyControls});
+  HU.attach({state,svg,select,render,mutate,toast,save,restoreHierarchyControls});
   // ------------------------------------------------------------ startup --
   (async function start() {
     const params = new URLSearchParams(location.search);
