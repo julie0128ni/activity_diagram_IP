@@ -30,6 +30,35 @@
     return undefined;
   };
 
+  function nodeType(node) {
+    const type = AL.normType(pick(node, ['type', 'kind', 'nodeType']));
+    return type === 'action' && node.originalNodeType ? AL.normType(node.originalNodeType) : type;
+  }
+
+  // Numeric node references must follow the same string IDs as imported nodes.
+  function hierarchyNodeIds(record) {
+    if (!Array.isArray(record?.memberNodes)) return record;
+    const id = value => typeof value === 'number' ? String(value) : value;
+    return { ...record, entryNode: id(record.entryNode), memberNodes: record.memberNodes.map(id) };
+  }
+
+  // Use the same logical endpoints for import and server-side hierarchy checks.
+  function edgeEndpoints(edge) {
+    function resolve(keys) {
+      let id;
+      for (const key of keys) {
+        const value = edge[key];
+        if (value == null) continue;
+        const raw = typeof value === 'object' ? value.id : value;
+        if (typeof raw !== 'string' && typeof raw !== 'number') throw new Error('Invalid edge endpoint: ' + key);
+        if (id !== undefined && id !== String(raw)) throw new Error('Conflicting edge endpoints: ' + keys[0]);
+        id = String(raw);
+      }
+      return id;
+    }
+    return { from: resolve(['from', 'source', 'src', 'start']), to: resolve(['to', 'target', 'dst', 'end']) };
+  }
+
   // ======================================================== port helpers --
   /** Check if point `pt` lies on `box`'s border (within `tol` px); if so return `{side, ratio}`. */
   function pointOnBoxBorder(pt, box, tol) {
@@ -114,10 +143,7 @@
       const rawLabel = pick(o, ['label', 'name', 'text', 'title']);
       o.label = rawLabel !== undefined ? String(rawLabel) : o.id;
       const originalNodeType = pick(o, ['type', 'kind', 'nodeType']);
-      o.type = AL.normType(originalNodeType);
-      if (o.type === 'action' && o.originalNodeType) {
-        o.type = AL.normType(o.originalNodeType);
-      }
+      o.type = nodeType(o);
       if (originalNodeType && o.type === 'action' && !/^(action|activity|task|process)$/i.test(String(originalNodeType)) && o.originalNodeType === undefined) o.originalNodeType = String(originalNodeType);
       if (o.type !== 'action' && rawLabel === undefined && /^(start|end|initial|final|fork|join|merge)/i.test(o.id)) {
         o.label = '';
@@ -154,19 +180,16 @@
     const edgeIds = new Set();
     edgesIn.forEach((e, i) => {
       const o = Object.assign({}, e);
-      o.from = pick(o, ['from', 'source', 'src', 'start']);
-      o.to = pick(o, ['to', 'target', 'dst', 'end']);
+      Object.assign(o, edgeEndpoints(o));
       // `points` (legacy) and `route` (candidate B) are full polylines that
       // include the two border anchors; `waypoints` never do.
       const hadPointsArray = (Array.isArray(o.points) || Array.isArray(o.route)) && !Array.isArray(o.waypoints);
       if (!Array.isArray(o.points) && Array.isArray(o.route) && !Array.isArray(o.waypoints)) o.points = o.route;
       delete o.route;
       delete o.source; delete o.target; delete o.src; delete o.dst;
-      if (o.from && typeof o.from === 'object') o.from = o.from.id;
-      if (o.to && typeof o.to === 'object') o.to = o.to.id;
-      o.from = String(o.from);
-      o.to = String(o.to);
+      delete o.start; delete o.end;
       if (!nodeIds.has(o.from) || !nodeIds.has(o.to)) {
+        if (src.hierarchies?.length) throw new Error(`Edge ${o.id || i + 1} refers to an unknown node`);
         warnings.push(`Edge ${o.id || i + 1} (${o.from} -> ${o.to}) refers to unknown node and was dropped`);
         return;
       }
@@ -228,7 +251,7 @@
     const doc = { lanes, nodes, edges, meta: Object.assign({}, src.meta || {}) };
     if (src.hierarchies != null) {
       if (!Array.isArray(src.hierarchies)) throw new Error('Invalid hierarchy records.');
-      doc.hierarchies = clone(src.hierarchies);
+      doc.hierarchies = clone(src.hierarchies).map(hierarchyNodeIds);
     }
     if ((src.name || src.id) && !doc.meta.name) doc.meta.name = String(src.name || src.id);
     if (src.title && !doc.meta.title) doc.meta.title = String(src.title);
@@ -863,7 +886,7 @@
   }
 
   return {
-    FORMAT, VERSION, normalize, hasLayout, prepare, autoLayout, setShapeMode, serialize,
+    FORMAT, VERSION, normalize, nodeType, edgeEndpoints, hierarchyNodeIds, hasLayout, prepare, autoLayout, setShapeMode, serialize,
     syncLanes, sortedLanes, contentHeight, laneById, nodeById, laneAtX, edgePoints,
     routeEdge, updateEdgesForNode, moveNode, reorderLanes, moveLane, resizeLane, minLaneWidth,
     addLane, deleteLane, addNode, updateNode, deleteNode, addEdge, deleteEdge, placeMissing,

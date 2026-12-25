@@ -111,9 +111,10 @@
   // ----------------------------------------------------------- node types --
   const TYPE_ALIASES = {
     start: 'initial', initial: 'initial', initialnode: 'initial',
-    end: 'final', final: 'final', activityfinal: 'final', flowfinal: 'final', finalnode: 'final',
-    decision: 'decision', branch: 'decision', choice: 'decision',
-    merge: 'merge', fork: 'fork', forknode: 'fork', join: 'join', joinnode: 'join',
+    end: 'final', final: 'final', activityfinal: 'final', activityfinalnode: 'final', finalnode: 'final',
+    flowfinal: 'flowfinal', flowfinalnode: 'flowfinal',
+    decision: 'decision', decisionnode: 'decision', branch: 'decision', choice: 'decision',
+    merge: 'merge', mergenode: 'merge', fork: 'fork', forknode: 'fork', join: 'join', joinnode: 'join',
     sync: 'fork', synchronization: 'fork',
     accepteventaction: 'accepteventaction', sendsignalaction: 'sendsignalaction',
     exceptionhandler: 'exceptionhandler',
@@ -121,7 +122,7 @@
 
   function normType(t) {
     const k = String(t || 'action').toLowerCase().replace(/[\s_-]/g, '');
-    return ({object:'object',objectnode:'object',flowfinal:'flowfinal',activityfinal:'final',structuredactivity:'structuredactivity',structuredactivitynode:'structuredactivity'}[k]) || TYPE_ALIASES[k] || 'action';
+    return ({object:'object',objectnode:'object',structuredactivity:'structuredactivity',structuredactivitynode:'structuredactivity'}[k]) || TYPE_ALIASES[k] || 'action';
   }
 
   function shapeOf(type, shapeMode) {

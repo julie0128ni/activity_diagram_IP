@@ -187,6 +187,63 @@ def _validate_hierarchy_document(doc):
     return None
 
 
+def _node_type(node):
+    """Match layout-engine.normType and model.nodeType for hierarchy validation."""
+    def normalize(value):
+        key = re.sub(r"[\s_-]", "", str(value).lower())
+        return _NODE_TYPES.get(key, "action")
+
+    result = normalize(next((node[k] for k in ("type", "kind", "nodeType") if node.get(k) is not None), "action"))
+    if result == "action" and node.get("originalNodeType"):
+        return normalize(node["originalNodeType"])
+    return result
+
+
+_NODE_TYPES = {
+    alias: canonical
+    for canonical, aliases in {
+        "initial": "start initial initialnode",
+        "final": "end final activityfinal activityfinalnode finalnode",
+        "flowfinal": "flowfinal flowfinalnode",
+        "decision": "decision decisionnode branch choice",
+        "merge": "merge mergenode",
+        "fork": "fork forknode sync synchronization",
+        "join": "join joinnode",
+        "object": "object objectnode",
+        "structuredactivity": "structuredactivity structuredactivitynode",
+        "accepteventaction": "accepteventaction",
+        "sendsignalaction": "sendsignalaction",
+        "exceptionhandler": "exceptionhandler",
+    }.items()
+    for alias in aliases.split()
+}
+
+
+def _node_id(value):
+    """Match JavaScript's string form for integral JSON numbers such as 1.0."""
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
+    return str(value)
+
+
+def _endpoint(edge, keys):
+    """Match model.js edgeEndpoints without changing the stored document."""
+    result = None
+    for key in keys:
+        value = edge.get(key)
+        if value is None:
+            continue
+        if isinstance(value, dict):
+            value = value.get("id")
+        if not isinstance(value, str) and not _finite(value):
+            raise ValueError("Invalid edge endpoint: " + key)
+        value = _node_id(value)
+        if result is not None and result != value:
+            raise ValueError("Conflicting edge endpoints: " + keys[0])
+        result = value
+    return result
+
+
 def validate_doc(doc):
     """Graph-integrity and hierarchy check before saving. Returns error or None."""
     if not isinstance(doc, dict):
@@ -197,23 +254,41 @@ def validate_doc(doc):
     for n in doc["nodes"]:
         if not isinstance(n, dict) or n.get("id") in (None, ""):
             return "every node needs an id"
-        if str(n["id"]) in ids:
+        if _node_id(n["id"]) in ids:
             return 'duplicate node id "%s"' % n["id"]
-        ids.add(str(n["id"]))
+        ids.add(_node_id(n["id"]))
         for c in ("x", "y", "width", "height"):
             if n.get(c) is not None and not _finite(n[c]):
                 return 'node "%s": %s must be a finite number' % (n["id"], c)
+    edges = []
     for e in doc["edges"]:
         if not isinstance(e, dict):
             return "edges must be objects"
-        src = e.get("from", e.get("source"))
-        dst = e.get("to", e.get("target"))
-        if str(src) not in ids or str(dst) not in ids:
+        try:
+            src = _endpoint(e, ("from", "source", "src", "start"))
+            dst = _endpoint(e, ("to", "target", "dst", "end"))
+        except ValueError as error:
+            return str(error)
+        if src not in ids or dst not in ids:
             return 'edge "%s" refers to an unknown node' % e.get("id")
+        edges.append({**e, "from": src, "to": dst})
         for p in e.get("waypoints") or []:
             if not isinstance(p, dict) or not _finite(p.get("x")) or not _finite(p.get("y")):
                 return 'edge "%s": waypoints must be finite {x, y}' % e.get("id")
-    return _validate_hierarchy_document(doc)
+    nodes = [{**n, "id": _node_id(n["id"]), "type": _node_type(n)} for n in doc["nodes"]]
+    records = doc.get("hierarchies")
+    if isinstance(records, list):
+        normalized = []
+        for h in records:
+            if not isinstance(h, dict) or not isinstance(h.get("memberNodes"), list):
+                return "Invalid hierarchy record."
+            refs = [h.get("entryNode"), *h["memberNodes"]]
+            if any(not isinstance(ref, str) and not _finite(ref) for ref in refs):
+                return "Invalid hierarchy node reference."
+            normalized.append({**h, "entryNode": _node_id(h["entryNode"]),
+                               "memberNodes": list(map(_node_id, h["memberNodes"]))})
+        records = normalized
+    return _validate_hierarchy_document({**doc, "nodes": nodes, "edges": edges, "hierarchies": records})
 
 
 class StudioHandler(BaseHTTPRequestHandler):

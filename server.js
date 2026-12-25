@@ -8,6 +8,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const ActivityHierarchy = require('./public/js/hierarchy');
+const { edgeEndpoints, nodeType, hierarchyNodeIds } = require('./public/js/model');
 
 const args = process.argv.slice(2);
 const argVal = (flag, def) => { const i = args.indexOf(flag); return i >= 0 ? args[i + 1] : def; };
@@ -127,14 +128,20 @@ function validateDoc(doc) {
       if (n[c] !== undefined && n[c] !== null && !Number.isFinite(n[c])) return `node "${n.id}": ${c} must be a finite number`;
     }
   }
+  const edges = [];
   for (const e of doc.edges) {
-    const from = e && (e.from ?? e.source), to = e && (e.to ?? e.target);
-    if (!ids.has(String(from)) || !ids.has(String(to))) return `edge "${e && e.id}" refers to an unknown node`;
+    if (!e || typeof e !== 'object' || Array.isArray(e)) return 'edges must be objects';
+    let endpoints;
+    try { endpoints = edgeEndpoints(e); } catch (err) { return err.message; }
+    if (!ids.has(endpoints.from) || !ids.has(endpoints.to)) return `edge "${e.id}" refers to an unknown node`;
+    edges.push({ ...e, ...endpoints });
     for (const p of (e.waypoints || [])) {
       if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) return `edge "${e.id}": waypoints must be finite {x, y}`;
     }
   }
-  const hierarchy = ActivityHierarchy.validateDocument(doc);
+  const nodes = doc.nodes.map(n => ({ ...n, id: String(n.id), type: nodeType(n) }));
+  const hierarchies = Array.isArray(doc.hierarchies) ? doc.hierarchies.map(hierarchyNodeIds) : doc.hierarchies;
+  const hierarchy = ActivityHierarchy.validateDocument({ ...doc, nodes, edges, hierarchies });
   if (!hierarchy.ok) return hierarchy.message;
   return null;
 }
